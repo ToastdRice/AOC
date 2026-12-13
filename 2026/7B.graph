@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""Advent of Code Solution"""
+from __future__ import annotations
+from helper import *
+from typing import NamedTuple, Optional, Iterable, Generator
+from collections import deque
+from itertools import chain
+
+#===============================================================================
+class Point(NamedTuple):
+    x: int
+    y: int
+
+    def __str__(self):
+        return f"{self.x},{self.y}"
+
+    def add(self, other: Point) -> Point:
+        return Point(self.x + other.x, self.y + other.y)
+
+    def sub(self, other: Point) -> Point:
+        return Point(self.x - other.x, self.y - other.y)
+
+    def extrapolate(self, other: Point) -> Point:
+        dx = self.x - other.x
+        dy = self.y - other.y
+        return Point(self.x + dx, self.y + dy)
+
+    def midpoint(self, other: Point) -> Point:
+        mx = (self.x + other.x) // 2
+        my = (self.y + other.y) // 2
+        return Point(mx, my)
+
+    @classmethod
+    def _from(cls, x: str) -> Point:
+        return cls(*map(int, x.split(",")))
+
+#===============================================================================
+class Clue():
+    def __init__(self, op: str, a: str, b: str|Point):
+        if isinstance(b, Point):
+            if op == "add":
+                self.nodes = (a,)
+                self.apply = lambda graph: graph[a].location.add(b)
+            elif op == "sub":
+                self.nodes = (a,)
+                self.apply = lambda graph: graph[a].location.sub(b)
+            return
+        if isinstance(b, str):
+            if op == "midpoint":
+                self.nodes = (a,b)
+                self.apply = lambda graph: graph[a].location.midpoint(graph[b].location)
+            elif op == "extrapolate":
+                self.nodes = (a,b)
+                self.apply = lambda graph: graph[a].location.extrapolate(graph[b].location)
+            return
+        raise ValueError(f"Invalid op or b: {op}, {type(b)}")
+
+
+#===============================================================================
+class Node():
+    def __init__(self, name: str):
+        self.name = name
+        self.clues: list[Clue] = []
+        self.aliases: set[str] = set()
+        self.neighbors: set[Node] = set()
+        self.distance: Optional[int] = None
+        self.location: Optional[Point] = None
+
+    def add_neighbors(self, op: str, p1: Node, p2: Node|Point):
+        if isinstance(p2, Node):
+            self.clues.append(Clue(op, p1.name, p2.name))
+            self.neighbors.update((p1, p2))
+        elif isinstance(p2, Point):
+            self.clues.append(Clue(op, p1.name, p2))
+            self.neighbors.add(p1)
+        else:
+            raise ValueError(f"Expecting Node or Point. Found: {type(p2)}")
+
+    def merge(self, other: Node):
+        self.clues.extend(other.clues)
+        self.neighbors.update(other.neighbors)
+        self.distance = self.distance or other.distance
+        self.location = self.location or other.location
+        self.aliases.update(other.aliases)
+        self.aliases.add(other.name)
+        self.aliases.discard(self.name)
+
+    def __repr__(self) -> str:
+        return f"{self.name}:{self.distance}"
+
+#===============================================================================
+class Graph(dict[str,Node]):
+    def __init__(self):
+        super().__init__()
+        self.anchors: set[Node] = set()
+        self.bt_seen: dict[tuple[str,str],Node] = {}
+
+    def get_node(self, name: str):
+        if name not in self:
+            self[name] = Node(name)
+        return self[name]
+
+    def process_clue(self, line: str):
+        key, text = line.split(" is ")
+        tokens  = text.split()
+        a = self.get_node(key)
+        if tokens[0] == "at":
+            self.anchors.add(a)
+            a.distance = 1
+            a.location = Point._from(tokens[1])
+        elif tokens[1] == "from":
+            p = Point._from(tokens[0])
+            if not(p.x == p.y == 0):
+                b = self.get_node(tokens[2])
+                a.add_neighbors("add", b, p)
+                b.add_neighbors("sub", a, p)
+            elif tokens[2] in self:
+                a = self[tokens[2]]
+                a.merge(self[key])
+                self[key] = a
+            else:
+                a.aliases.add(tokens[2])
+                self[tokens[2]] = a
+        elif tokens[0] == "between":
+            lookup = tuple(sorted([tokens[1], tokens[3]]))
+            if lookup in self.bt_seen:
+                self[key] = self.bt_seen[lookup]
+            else:
+                self.bt_seen[lookup] = a
+                b = self.get_node(tokens[1])
+                c = self.get_node(tokens[3])
+                a.add_neighbors("midpoint", b, c)
+                b.add_neighbors("extrapolate", a, c)
+                c.add_neighbors("extrapolate", a, b)
+        else:
+            raise ValueError(f"Invalid Clue: {line}")
+
+    def calculate_heuristic(self):
+        done = set(self.anchors)
+        start = set([x for node in done for x in node.neighbors])
+        queue = deque(start - done)
+        failures = 0 # Failures will track if every node in the queue can't be resolved
+        while queue:
+            node = queue.popleft()
+            if node.location is not None: # Possible with aliases
+                done.add(node)
+                failures = 0
+                continue
+            for clue in node.clues:
+                distances = [self[x].distance for x in clue.nodes]
+                if all(distances):
+                    node.distance = 1 + max(distances)
+                    node.location = clue.apply(self)
+                    break
+            if node.distance:
+                done.add(node)
+                pending = set([x for x in node.neighbors if x not in done and x not in queue])
+                queue.extend(pending)
+                failures = 0
+            else:
+                queue.append(node)
+                failures += 1
+                if failures == len(queue):
+                    break
+
+    def __repr__(self) -> str:
+        text = []
+        nodes: dict[Optional[int],list[str]] = {}
+        for node in self.values():
+            nodes.setdefault(node.distance, [])
+            nodes[node.distance].append(node.name)
+        for x in sorted(nodes, key=lambda x: x or -1):
+            text.append(f"\nReachable w/i {x} node(s): " if x else "\nUnreachable: ")
+            text[-1] += f"{len(nodes[x])} points\n"
+            text.append(" ".join(nodes[x]))
+        text.append(f"\nTotal Reachable: {sum([len(nodes[x]) for x in nodes if x])}")
+        return "\n\t".join(text)
+
+#===============================================================================
+def main():
+    """Runs if script is being run as executable"""
+    arg_check(3)
+    content = read_lines(argv[1])
+    goal = argv[2]
+    data = process_lines(content)
+    result = process_data(data, goal)
+    print(result)
+
+#===============================================================================
+def process_lines(content):
+    """Parse lines into useable data"""
+    graph = Graph()
+    for line in content:
+        graph.process_clue(line)
+    graph.calculate_heuristic()
+    return graph
+
+#===============================================================================
+def process_data(data, goal):
+    """Process data as needed"""
+    points = [x.location for x in data.values() if x.location]
+    #plot(points, "/tmp/7B.png")
+    return data
+
+#===============================================================================
+if __name__ == "__main__":
+    main()
+

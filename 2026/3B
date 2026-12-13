@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Advent of Code Solution"""
+
+from helper import *
+from typing import Generator, NamedTuple
+
+class Point(NamedTuple):
+    x: int
+    y: int
+
+    def square_points(self, B) -> tuple[Point,...]:
+        A = self
+        dx = A.x - B.x
+        dy = A.y - B.y
+        C1 = Point(A.x - dy, A.y + dx)
+        D1 = Point(B.x - dy, B.y + dx)
+        C2 = Point(A.x + dy, A.y - dx)
+        D2 = Point(B.x + dy, B.y - dx)
+        return (C1,D1,C2,D2)
+
+    def __str__(self):
+        return f"({self.x},{self.y})"
+
+
+#===============================================================================
+def main():
+    """Runs if script is being run as executable"""
+    arg_check()
+    content = read_sections(argv[1])
+    data = process_lines(content)
+    result = process_data(data)
+    print(result)
+
+#===============================================================================
+def process_lines(content):
+    """Parse lines into useable data"""
+    data: list[set[Point]] = []
+    for section in content:
+        if not section:
+            continue
+        coords = [Point(x,y) for x in range(len(section)) for y in range(len(section[0])) if section[x][y] == '#']
+        data.append(set(coords))
+    return data
+
+#===============================================================================
+def process_data(data):
+    """Process data as needed"""
+    count = []
+    for coord in data[0:]:
+        count.append(0)
+        A = coord.pop()
+        while coord:
+            for B in coord:
+                #print(A,B)
+                C1,D1,C2,D2 = A.square_points(B)
+                if C1 in coord and D1 in coord:
+                    #print(A,B,C1,D1)
+                    count[-1] += 1
+                if C2 in coord and D2 in coord:
+                    #print(A,B,C2,D2)
+                    count[-1] += 1
+            A = coord.pop()
+        count[-1] //= 2
+    return count
+
+#===============================================================================
+if __name__ == "__main__":
+    main()

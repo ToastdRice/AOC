@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Advent of Code Solution"""
+
+from helper import *
+from typing import NamedTuple
+
+class Point(NamedTuple):
+    x: int
+    y: int
+
+    def offset(self, x: int, y: int) -> Point:
+        return Point(self.x + x, self.y + y)
+
+    def __str__(self):
+        return f"{self.x},{self.y}"
+
+def midpoint(a: Point, b: Point) -> Point:
+    return Point((a.x + b.x) // 2, (a.y + b.y) // 2)
+
+#===============================================================================
+def main():
+    """Runs if script is being run as executable"""
+    arg_check()
+    content = read_lines(argv[1])
+    data = process_lines(content)
+    result = process_data(data)
+    print(result)
+
+#===============================================================================
+def process_lines(content):
+    """Parse lines into useable data"""
+    inst = [line.split(" is ") for line in content]
+    inst = {key:string.split() for key,string in inst}
+    return inst
+
+#===============================================================================
+def process_data(data):
+    """Process data as needed"""
+    M: dict[str, Point] = {}
+    stack: list[str] = ["SHOVEL"]
+    while stack:
+        key = stack[-1]
+        node = data[key]
+        if node[0] == "at":
+            M[key] = Point(*map(int, node[1].split(",")))
+        elif node[0] == "between":
+            x = node[1]
+            if x not in M and x not in stack:
+                stack.append(x)
+                continue
+            y = node[3]
+            if y not in M and y not in stack:
+                stack.append(y)
+                continue
+            if x in M and y in M:
+                M[key] = midpoint(M[x], M[y])
+            else:
+                raise RuntimeError("Unsolvable")
+        else:
+            z = node[2]
+            if z not in M and z not in stack:
+                stack.append(z)
+                continue
+            if z in M:
+                M[key] = M[z].offset(*map(int, node[0].split(",")))
+            else:
+                raise RuntimeError("Unsolvable")
+        stack.pop()
+    return M["SHOVEL"]
+
+#===============================================================================
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""Advent of Code Solution"""
+
+from helper import *
+
+#===============================================================================
+def main():
+    """Runs if script is being run as executable"""
+    arg_check(3)
+    goal = int(read_arg(2))
+    content = read_lines(argv[1])
+    data = process_lines(content)
+    result = process_data(data, goal)
+    print(result)
+
+#===============================================================================
+def process_lines(content):
+    """Create adjency graph"""
+    lights = {}
+    for line in content:
+        light,neighbors = line.split('-')
+        light = int(light)
+        neighbors = list(map(int,neighbors.split(',')))
+        if light not in lights:
+            lights[light] = neighbors
+        else:
+            lights[light].extend(neighbors)
+        for node in neighbors:
+            if node not in lights:
+                lights[node] = [light]
+            else:
+                lights[node].append(light)
+    return {x:list(set(neighbors)) for x,neighbors in lights.items()}
+
+#===============================================================================
+def process_data(data, goal):
+    """Reconstruct grid"""
+    grid = [[]]
+    coord: dict[int,tuple[int,int]] = {}
+    # Identify edges (2 or 3 neighbors)
+    edges = set([x for x in data if len(data[x]) < 4])
+    nodes = set(data) - edges
+    rebuild_edges(data, grid, coord, nodes, edges)
+    # Add remaining edge lights back to nodes and reconstruct graph
+    nodes |= edges
+    reconstruct_graph(data, grid, coord, nodes)
+    # Anchor graph based on known points
+    if goal < 10:
+        known = {1:(11,20), 2:(10,22), 3:(12,20)}
+    else:
+        known = {1:(47,30), 2:(29,59), 3:(56,35)}
+    print_grid(data, grid)
+    grid, coord = reorient_graph(grid, coord, known)
+    # Print out small graphs
+    print_grid(data, grid)
+    # Locate point
+    point = coord[goal]
+    off_x = known[1][0] - coord[1][0]
+    off_y = known[1][1] - coord[1][1]
+    return (point[0] + off_x, point[1] + off_y)
+
+#===============================================================================
+def rebuild_edges(data, grid, coord, nodes, edges):
+    def append0(node):
+        coord[node] = (0,len(grid[0]))
+        grid[0].append(node)
+    def append1(node):
+        coord[node] = (len(grid), 0)
+        grid.append([node])
+    corner = [x for x in edges if len(data[x]) == 2][0]
+    edges.remove(corner)
+    append = append0
+    append(corner)
+    # Reconstruct top and left edges
+    for _ in range(2):
+        current = data[corner]
+        prev = corner
+        while True:
+            for node in current:
+                if node != prev and node in edges:
+                    append(node)
+                    edges.remove(node)
+                    prev = node
+                    current = data[node]
+                    break
+            if len(current) == 2:
+                break
+        append = append1
+        prev = corner
+
+#===============================================================================
+def reconstruct_graph(data, grid, coord, nodes):
+    # Use edges to determine dimensions
+    w = len(grid)
+    h = len(grid[0])
+    # Reconstruct rest of graph
+    for x in range(1,w):
+        for y in range(1,h):
+            top  = grid[x][y-1]
+            left = grid[x-1][y]
+            for node in nodes:
+                if top in data[node] and left in data[node]:
+                    coord[node] = (x,y)
+                    grid[x].append(node)
+                    nodes.remove(node)
+                    break
+
+#===============================================================================
+def reorient_graph(grid, coord, known):
+    if not isinstance(known, dict) or len(known) < 3:
+        raise ValueError("known must contain the locations of 3 non-colinear points")
+    sampled   = tuple(coord[k] for k in known)
+    reference = tuple(known[k] for k in known)
+    rdx = reference[1][0] - reference[0][0]
+    rdy = reference[1][1] - reference[0][1]
+    sdx = sampled[1][0] - sampled[0][0]
+    sdy = sampled[1][1] - sampled[0][1]
+    # Determine if mirroring and rotation are necessary
+    orientation_map = {
+        ( rdx, rdy) : (   0, False),
+        (-rdy, rdx) : (  90, False),
+        (-rdx,-rdy) : ( 180, False),
+        ( rdy,-rdx) : ( 270, False),
+        (-rdx, rdy) : (  0,  True),
+        ( rdy, rdx) : ( 90,  True),
+        ( rdx,-rdy) : (180,  True),
+        (-rdy,-rdx) : (270,  True),
+    }
+    rotation, mirror = orientation_map[(sdx,sdy)]
+    # May need to do an additional check for mirroring based on symmetries
+    if not mirror and (sdx == 0 or sdy == 0 or sdx == sdy):
+        rdx = reference[2][0] - reference[0][0]
+        rdy = reference[2][1] - reference[0][1]
+        sdx = sampled[2][0] - sampled[0][0]
+        sdy = sampled[2][1] - sampled[0][1]
+        sdx, sdy = {
+              0: ( sdx,  sdy),
+             90: (-sdy,  sdx),
+            180: (-sdx, -sdy),
+            270: ( sdy, -sdx)
+        }[rotation]
+        mirror = (rdx == sdx) and (rdy == sdy)
+    grid  = transform_graph(grid, rotation, mirror)
+    coord = transform_coord(grid, coord, rotation, mirror)
+    return grid, coord
+
+#===============================================================================
+def transform_graph(grid, rotation, mirror):
+    if rotation not in (0, 90, 180, 270):
+        raise ValueError(f"Invalid rotation: {rotation}")
+    if mirror not in (True, False):
+        raise ValueError(f"Invalid bool: {mirror}")
+    w = list(range(len(grid)))
+    h = list(range(len(grid[0])))
+    rw = list(reversed(w))
+    rh = list(reversed(h))
+    transform: dict[tuple[int,bool],Callable[[list[list[int]]],None]] = {
+        (  0, False): lambda a: grid,
+        ( 90, False): lambda a: [[a[i][j] for i in rw] for j in  h],
+        (180, False): lambda a: [[a[i][j] for j in rh] for i in rw],
+        (270, False): lambda a: [[a[i][j] for i in  w] for j in rh],
+        (  0,  True): lambda a: [[a[i][j] for j in  h] for i in rw],
+        ( 90,  True): lambda a: [[a[i][j] for i in  w] for j in  h],
+        (180,  True): lambda a: [[a[i][j] for j in rh] for i in  w],
+        (270,  True): lambda a: [[a[i][j] for i in rw] for j in rh],
+    }
+    return transform[(rotation, mirror)](grid)
+
+#===============================================================================
+def transform_coord(grid, coord, rotation, mirror):
+    if rotation not in (0, 90, 180, 270):
+        raise ValueError(f"Invalid rotation: {rotation}")
+    if mirror not in (True, False):
+        raise ValueError(f"Invalid bool: {mirror}")
+    w = len(grid)
+    h = len(grid[0])
+    transform: dict[tuple[int,bool],Callable[[tuple[int,int]],tuple[int,int]]] = {
+        (  0, False): lambda v: v,
+        ( 90, False): lambda v: (v[1],   w-v[0]),
+        (180, False): lambda v: (w-v[0], h-v[1]),
+        (270, False): lambda v: (h-v[1], v[0]),
+        (  0,  True): lambda v: (w-v[0], v[1]),
+        ( 90,  True): lambda v: (v[1],   v[0]),
+        (180,  True): lambda v: (v[0],   h-v[1]),
+        (270,  True): lambda v: (h-v[1], w-v[0]),
+    }
+    transform = transform[(rotation, mirror)]
+    return {k:transform(v) for k,v in coord.items()}
+
+#===============================================================================
+def print_grid(data, grid):
+    if len(grid) < 20 and len(grid[0]) < 20:
+        pad = len(str(max(data)))
+        bar = f"{'|':^{pad}}"
+        gap = "  " + bar
+        def print_line(line):
+            line = map(lambda x: f"{x:^{pad}}".replace(" ","-"), line)
+            print("--".join(line))
+        print()
+        print_line(grid[0])
+        for line in grid[1:]:
+            for i in range(max(1,pad//2)):
+                print(bar, gap * (len(line)-1), sep="")
+            print_line(line)
+        print("\n" + "-" * ((pad+2) * len(grid[0])))
+
+#===============================================================================
+if __name__ == "__main__":
+    main()
+

@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Advent of Code Solution"""
+
+from helper import *
+
+#===============================================================================
+def main():
+    """Runs if script is being run as executable"""
+    arg_check()
+    content = read_lines(argv[1])
+    data = process_lines(content)
+    result = process_data(data)
+    print(result)
+
+#===============================================================================
+def process_lines(content):
+    """Create adjency graph"""
+    lights = {}
+    for line in content:
+        light,neighbors = line.split('-')
+        light = int(light)
+        neighbors = list(map(int,neighbors.split(',')))
+        if light not in lights:
+            lights[light] = neighbors
+        else:
+            lights[light].extend(neighbors)
+        for node in neighbors:
+            if node not in lights:
+                lights[node] = [light]
+            else:
+                lights[node].append(light)
+    return {x:list(set(neighbors)) for x,neighbors in lights.items()}
+
+#===============================================================================
+def process_data(data):
+    """Reconstruct grid"""
+    #for key in data:
+        #print(key,data[key])
+    edges = set([x for x in data if len(data[x]) < 4])
+    nodes = set(data) - edges
+    corner = [x for x in edges if len(data[x]) == 2][0]
+    grid = [[corner]]
+    edges.remove(corner)
+    append = grid[0].append
+    # Reconstruct top and left edges
+    for _ in range(2):
+        current = data[corner]
+        prev = corner
+        while True:
+            for node in current:
+                if node != prev and node in edges:
+                    append(node)
+                    edges.remove(node)
+                    prev = node
+                    current = data[node]
+                    break
+            if len(current) == 2:
+                break
+        append = lambda x: grid.append([x])
+        prev = corner
+    # Use edges to determine dimensions
+    half_w = len(grid) // 2
+    half_h = len(grid[0]) // 2
+    # Only reconstruct a quadrant
+    for x in range(1,1+half_w):
+        for y in range(1,1+half_h):
+            top  = grid[x][y-1]
+            left = grid[x-1][y]
+            for node in nodes:
+                if top in data[node] and left in data[node]:
+                    grid[x].append(node)
+                    nodes.remove(node)
+                    break
+    if len(grid) < 20 and len(grid[0]) < 20:
+        pad = len(str(max(data)))
+        bar = f"{'|':^{pad}}"
+        gap = "  " + bar
+        def print_line(line):
+            line = map(lambda x: f"{x:^{pad}}".replace(" ","-"), line)
+            print("--".join(line))
+        print_line(grid[0])
+        for line in grid[1:]:
+            for i in range(max(1,pad//2)):
+                print(bar, gap * (len(line)-1), sep="")
+            print_line(line)
+    return grid[half_w][half_h]
+
+#===============================================================================
+if __name__ == "__main__":
+    main()

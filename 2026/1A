@@ -1,0 +1,32 @@
+#!/usr/bin/python
+"""Advent of Code Solution"""
+
+from helper import *
+
+#===============================================================================
+def main():
+    """Runs if script is being run as executable"""
+    arg_check()
+    content = read_lines(argv[1])
+    data = process_lines(content)
+    result = process_data(data)
+    print(result)
+
+#===============================================================================
+def process_lines(content):
+    """Parse lines into useable data"""
+    return map(int,content)
+
+#===============================================================================
+def process_data(data):
+    """Process data as needed"""
+    counts = {}
+    for n in data:
+        counts.setdefault(n,0)
+        counts[n] += 1
+    most = sorted(counts,key=lambda x: -counts[x])
+    return most[0] * most[1] * most[2]
+
+#===============================================================================
+if __name__ == "__main__":
+    main()

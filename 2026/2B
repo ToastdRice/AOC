@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""Advent of Code Solution"""
+
+from helper import *
+
+#===============================================================================
+def main():
+    """Runs if script is being run as executable"""
+    arg_check()
+    try:
+        content = read_line(argv[1]).strip()
+    except FileNotFoundError:
+        content = read_arg()
+    data = process_lines(content)
+    result = process_data(data)
+    print(result)
+
+#===============================================================================
+def process_lines(content):
+    """Parse lines into useable data"""
+    path = "roygbv"
+    invalid = [x for x in content if x not in path]
+    if invalid:
+        raise ValueError("Invalid chars found in input:", ','.join(set(invalid)))
+    trick = path[0] + path[-1:0:-1]
+    data =  sorted(content, key=lambda x: trick.index(x))
+    print(''.join(data))
+    return [path.index(x)+1 for x in data]
+
+#===============================================================================
+def process_data(data):
+    """Process data as needed"""
+    length = len("roygbv")
+    distance = 0
+    prev = 1
+    for index in data:
+        if index > prev:
+            distance += index - prev
+        else:
+            distance += length - prev + index
+        prev = index
+    return distance
+
+#===============================================================================
+if __name__ == "__main__":
+    main()

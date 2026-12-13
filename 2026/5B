@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Advent of Code Solution"""
+
+from helper import *
+from typing import Callable
+from collections import deque
+import re
+
+#===============================================================================
+def main():
+    """Runs if script is being run as executable"""
+    arg_check()
+    content = read_line(argv[1])
+    data = process_lines(content)
+    result = process_data(data)
+    print(result)
+
+#===============================================================================
+def process_lines(content):
+    """Parse lines into useable data"""
+    factory: dict[str,Callable[re.Pattern,Callable[[str],str]]] = {
+        re.compile(r'(\d+)'       ): lambda r: (lambda x,y=r.groups()[0]:      y if x=="0" else f"{x}{y}"),
+        re.compile(r'\*(\d+)'     ): lambda r: (lambda x,y=int(r.groups()[0]): str(int(x)*y)),
+        re.compile(r'/(\d+)'      ): lambda r: (lambda x,y=int(r.groups()[0]): str(int(x)//y)),
+        re.compile(r'(\d+)->(\d+)'): lambda r: (lambda x,y=r.groups():         x.replace(*y)),
+        re.compile(r'oct'         ): lambda r: (lambda x:                      f"{int(x):o}"),
+        re.compile(r'bksp'        ): lambda r: (lambda x:                      x[:-1] or '0'),
+    }
+    ops: dict[str,Callable[[str],str]] = {}
+    for button in content.strip().split():
+        for key,gen in factory.items():
+            match = key.fullmatch(button[1:-1])
+            if match:
+                ops[button] = gen(match)
+                break
+    return ops
+
+#===============================================================================
+def process_data(data):
+    """Process data as needed"""
+    queue = deque("0")
+    reachable = set([0])
+    while queue:
+        x = queue.popleft()
+        for btn,op in data.items():
+            y = op(x)
+            value = int(y)
+            if len(y) > 4 or value in reachable:
+                continue
+            queue.append(y)
+            reachable.add(value)
+    return sum(reachable)
+
+#===============================================================================
+if __name__ == "__main__":
+    main()
+

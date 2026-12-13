@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Advent of Code Solution"""
+
+from helper import *
+from z3 import Real, Solver, Or, sat
+
+class Point:
+    solver: Optional[Solver] = None
+
+    def __init__(self, name: str):
+        if Point.solver is None:
+            raise RuntimeError("Set Point.solver before creating any points")
+        self.name = name
+        self.solver = Point.solver
+        self.x = Real(f"{name}.x")
+        self.y = Real(f"{name}.y")
+    def is_at(self, coord: str, line: str):
+        x,y = coord.split(",")
+        self.solver.assert_and_track(self.x == x, line + " (x)")
+        self.solver.assert_and_track(self.y == y, line + " (y)")
+    def is_from(self, coord: str, point: Point, line: str):
+        x,y = coord.split(",")
+        self.solver.assert_and_track(self.x == point.x + x, line + " (x)")
+        self.solver.assert_and_track(self.y == point.y + y, line + " (y)")
+    def is_between(self, a: Point, b: Point, line: str):
+        self.solver.assert_and_track(self.x * 2 == (a.x + b.x), line + " (x)")
+        self.solver.assert_and_track(self.y * 2 == (a.y + b.y), line + " (y)")
+    def evaluate(self) -> tuple[float,float]:
+        if self.solver.check() != sat:
+            raise ValueError("System is unsatisfiable!")
+        model = self.solver.model()
+        x = float(model.evaluate(self.x).as_fraction())
+        y = float(model.evaluate(self.y).as_fraction())
+        self.solver.push()
+        self.solver.add(Or(self.x != x, self.y != y))
+        is_ambiguous = (self.solver.check() == sat)
+        self.solver.pop()
+        if is_ambiguous:
+            raise RuntimeError(f"{self.name} is ambiguous!")
+        return (x,y)
+
+#===============================================================================
+def main():
+    """Runs if script is being run as executable"""
+    arg_check(3)
+    goal = read_arg(2)
+    content = read_lines(argv[1])
+    data = process_lines(content)
+    result = process_data(data, goal)
+    print(result)
+
+#===============================================================================
+def process_lines(content):
+    """Parse lines into useable data"""
+    Point.solver = Solver()
+    Point.solver.set(unsat_core=True)
+    points: dict[str,Point] = {}
+    def point(name: str) -> Point:
+        if name not in points:
+            points[name] = Point(name)
+        return points[name]
+    for line in content:
+        name, clue = line.split(" is ")
+        x = clue.split()
+        if x[0] == "at":
+            point(name).is_at(x[1], line)
+        elif x[1] == "from":
+            point(name).is_from(x[0], point(x[2]), line)
+        elif x[0] == "between":
+            point(name).is_between(point(x[1]), point(x[3]), line)
+        else:
+            raise ValueError(f"Invalid input: {line}")
+    return points
+
+#===============================================================================
+def process_data(data, goal):
+    """Process data as needed"""
+    try:
+        x,y = data[goal].evaluate()
+        return f"{x:.0f},{y:.0f}"
+    except RuntimeError as e:
+        print("[!]", e)
+    except ValueError as e:
+        print(data[goal].solver.unsat_core())
+        raise e
+    reachable = []
+    unreachable = []
+    for name, point in data.items():
+        try:
+            point.evaluate()
+            reachable.append(name)
+        except RuntimeError:
+            unreachable.append(name)
+    text = f"Reachable: {len(reachable)}\n"
+    text += f"Unreachable: {len(unreachable)}"
+    return text
+
+#===============================================================================
+if __name__ == "__main__":
+    main()

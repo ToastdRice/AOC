@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Advent of Code Solution"""
+
+from helper import *
+
+bytemap = {
+    '?': 0,
+    'r': 1 << 0,
+    'o': 1 << 1,
+    'y': 1 << 2,
+    'g': 1 << 3,
+    'b': 1 << 4,
+    'v': 1 << 5,
+}
+
+#===============================================================================
+def main():
+    """Runs if script is being run as executable"""
+    arg_check()
+    content = read_lines(argv[1])
+    data = process_lines(content)
+    result = process_data(data)
+    print(result)
+
+#===============================================================================
+def process_lines(content):
+    """Parse lines into useable data"""
+    return [bytemap[x] for line in content for x in line if line]
+
+#===============================================================================
+def process_data(data):
+    """Process data as needed"""
+    results = 0
+    def valid(guess, barcode):
+        n = len(guess)
+        for i in range(0, len(barcode), n):
+            window = barcode[i:i+n]
+            for j in range(len(window)):
+                guess[j] |= barcode[i+j]
+                if barcode[i+j] and guess[j] != barcode[i+j]:
+                    #print('\t',guess,'vs',window)
+                    return False
+        #print(guess,'vs',barcode,'\n')
+        return True
+
+    instructions = []
+    for inst in data:
+        instructions.append(inst)
+        guess = instructions.copy()
+        if valid(guess, data):
+            results = len(instructions)
+            break
+    return results
+
+#===============================================================================
+if __name__ == "__main__":
+    main()
