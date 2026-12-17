@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""Advent of Code Solution"""
+
+
+from __future__ import annotations
+from helper import *
+from sys import stderr
+from typing import NamedTuple, Optional
+
+#===============================================================================
+VERBOSITY_LEVEL = 2
+def debug_print(*args, verbosity=1, **kwargs):
+    if verbosity <= VERBOSITY_LEVEL:
+        print(*args, **kwargs)
+
+#===============================================================================
+class Direction(NamedTuple):
+    index: int
+    x: int
+    y: int
+    def __index__(self) -> int:
+        return self[0]
+    @classmethod
+    def get(cls, i):
+        return cls.ALL[i]
+Direction.UP    = Direction(0,  0, -1)
+Direction.LEFT  = Direction(1, -1,  0)
+Direction.RIGHT = Direction(2, +1,  0)
+Direction.DOWN  = Direction(3,  0, +1)
+Direction.ALL   = (Direction.UP, Direction.LEFT, Direction.RIGHT, Direction.DOWN)
+Direction.NONE  = tuple()
+
+#===============================================================================
+TRANS_MAP = str.maketrans("|-F7LJ.#", "│─┌┐└┘·█")
+TRACES = {
+    "|": (Direction.UP,    Direction.DOWN),
+    "-": (Direction.LEFT,  Direction.RIGHT),
+    "F": (Direction.RIGHT, Direction.DOWN),
+    "7": (Direction.LEFT,  Direction.DOWN),
+    "L": (Direction.UP,    Direction.RIGHT),
+    "J": (Direction.UP,    Direction.LEFT),
+}
+TRACE_LOOKUP = {tuple(Direction.get(i) in v for i in range(4)):k for k,v in TRACES.items()}
+TRACE_TIMES = {".": 0, "#": 0, "|": 2, "-": 3, "F": 5, "7": 7, "L": 11, "J": 13}
+TRACES["."] = Direction.ALL
+TRACES["#"] = Direction.NONE
+
+#===============================================================================
+class Node:
+    def __init__(self, grid:Grid, y:int, x:int, c:str):
+        self.grid = grid
+        self.x = x
+        self.y = y
+        self.c = c
+        self.n: list[Optional[Node]] = [None] * 4
+
+    def update_neighbors(self):
+        neighbors = TRACES[self.c]
+        for i in Direction.ALL:
+            if i in neighbors:
+                self.n[i] = self.grid.get_neighbor(self, i)
+            else:
+                self.n[i] = None
+
+    def update(self, c: str):
+        if self.c != ".":
+            raise ValueError("Cannot update decided node")
+        self.c = c
+        self.update_neighbors()
+
+    def time(self) -> int:
+        x = self.x - 2
+        y = self.y - 1
+        base_print = TRACE_TIMES[self.c]
+        pos_factor = 1 + y + (x * 1000)
+        return base_print * pos_factor
+
+    def resolve(self) -> Optional[str]:
+        connectable = tuple(self in neighbor.n for neighbor in self.n)
+        resolved = TRACE_LOOKUP.get(connectable)
+        if not resolved:
+            restricted_connectables = tuple(
+                    self in neighbor.n and neighbor.c != '.' for neighbor in self.n)
+            resolved = TRACE_LOOKUP.get(restricted_connectables)
+        return resolved
+
+    def __lt__(self, other: object) -> bool:
+        try:
+            return (self.x, self.y) < (other.x, other.y)
+        except:
+            return False
+
+    def __repr__(self) -> str:
+        return self.c
+
+    def __str__(self) -> str:
+        return f"({self.x},{self.y},{self.c})" if self.c != '.' else f"({self.x},{self.y})"
+
+#===============================================================================
+class Grid(list[list[Node]]):
+
+    def __init__(self, grid:list[list[str]]):
+        self.grid = grid
+        self.h = len(grid) + 2
+        self.w = len(grid[0]) + 4
+
+        # Create a 2D list of Nodes with an outer border
+        super().__init__([[]])
+        for x in range(self.w):
+            self[-1].append(Node(self, 0, x, '#'))       # top border
+        for y in range(1, self.h - 1):
+            self.append([Node(self, y, 0, '#'),          # left border
+                         Node(self, y, 1, '#')])
+            for x in range(2, self.w - 2):
+                node = Node(self, y, x, grid[y-1][x-2])  # body
+                self[-1].append(node)
+            self[-1].extend([Node(self, y, self.w-2, '#'),   # right border
+                             Node(self, y, self.w-1, '#')])
+        self.append([])
+        for x in range(self.w):
+            self[-1].append(Node(self, self.h-1, x, '#'))     # bottom border
+        for line in self:
+            for node in line:
+                node.update_neighbors()
+
+    def __repr__(self) -> str:
+        grid = "\n".join("".join([repr(x) for x in line]) for line in self)
+        return grid.translate(TRANS_MAP)
+
+    def get_neighbor(self, node:Node, dir:Direction) -> Optional[None]:
+        x = node.x + dir.x
+        y = node.y + dir.y
+        if (y < 0) or (x < 0) or (y >= self.h) or (x >= self.w):
+            return None
+        return self[y][x]
+
+    def get_undecided(self) -> list[Node]:
+        return [node for line in self for node in line if node.c == '.']
+
+#===============================================================================
+def main():
+    """Runs if script is being run as executable"""
+    arg_check()
+    content = read_lines(argv[1])
+    data = process_lines(content)
+    result = process_data(data)
+    print(result)
+
+#===============================================================================
+def process_lines(content):
+    """Resolve all nodes that can be determined by its neighbors alone"""
+    grid = Grid(content)
+    decided = set()
+    undecided = set(grid.get_undecided())
+    while undecided:
+        debug_print(grid, verbosity=3)
+        debug_print("Undecided:", [str(n) for n in sorted(undecided) if n.c == "."], verbosity=3)
+        pending = undecided - decided
+        decided = set()
+        undecided = set()
+        while pending:
+            node = pending.pop()
+            resolved = node.resolve()
+            if resolved:
+                decided.add(node)
+                undecided.update([x for x in node.n if x and x.c == '.'])
+                node.update(resolved)
+        debug_print("Resolved:", [str(n) for n in sorted(decided)], verbosity=3)
+    debug_print(grid, verbosity=2)
+    return grid
+
+#===============================================================================
+def process_data(data):
+    """Use DFS with backtracking to resolve the rest of the nodes"""
+    # Solved, calculate and return print time
+    times = [[data[y][x].time() for x in range(2,data.w-2)] for y in range(1,data.h-1)]
+    return sum([x for line in times for x in line])
+
+#===============================================================================
+if __name__ == "__main__":
+    main()
+

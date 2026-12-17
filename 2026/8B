@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""Advent of Code Solution"""
+
+from helper import *
+from sys import stderr
+
+#===============================================================================
+def main():
+    """Runs if script is being run as executable"""
+    arg_check()
+    content = read_lines(argv[1])
+    data = process_lines(content)
+    result = process_data(data)
+    print(result)
+
+#===============================================================================
+def process_lines(content):
+    """Parse lines into useable data"""
+    seed, start, length = [line.split(": ",1)[1] for line in content]
+    start = int(start) - 1 + 100000000000000
+    length = int(length)
+    return (seed, start, length)
+
+#===============================================================================
+def process_data(data):
+    """Process data as needed"""
+    seed, start, pass_len = data
+    end = start + pass_len
+    i = 0
+    length = len(seed)
+    stack = [(length,i)]
+    while length < end:
+        i += 1
+        length += i
+        stack.append((length,i))
+    state = None
+    password = list(range(start,end))
+    iterator = list(range(pass_len))
+    if i < 50:
+        print("stack =", stack, file=stderr)
+    while stack:
+        max_index = max(password)
+        while stack and stack[-1][0] > max_index:
+            state = stack.pop()
+        if not stack:
+            break
+        copy_end, n = state
+        copy_start  = copy_end - n
+        source_end  = n + n - 1
+        print("pw=",password, "; state=",state, "; stack=",stack if len(stack) < 5 else f"[...{stack[-1]}]", sep="", file=stderr)
+        for i in iterator:
+            if password[i] >= copy_start:
+                password[i] = source_end - (password[i] - copy_start + 1)
+    print("pw=",password, "; seed=",f"{seed}({len(seed)})", sep="", file=stderr)
+    answer = [seed[i] for i in password]
+    return ''.join(answer)
+
+#===============================================================================
+if __name__ == "__main__":
+    main()
+

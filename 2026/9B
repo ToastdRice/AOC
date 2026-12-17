@@ -1,0 +1,278 @@
+#!/usr/bin/env python3
+"""Advent of Code Solution"""
+
+
+from __future__ import annotations
+from helper import *
+from sys import stderr, setrecursionlimit
+from typing import NamedTuple, Optional
+
+setrecursionlimit(10000)
+
+#===============================================================================
+class Direction(NamedTuple):
+    index: int
+    x: int
+    y: int
+    def __index__(self) -> int:
+        return self[0]
+    def reverse(self) -> Direction:
+        return Direction.ALL[self.index - 2]
+    @classmethod
+    def get(cls, i):
+        return cls.ALL[i]
+    def __repr__(self) -> str:
+        return ("UP","LEFT","DOWN","RIGHT")[self.index]
+Direction.UP    = Direction(0,  0, -1)
+Direction.LEFT  = Direction(1, -1,  0)
+Direction.DOWN  = Direction(2,  0, +1)
+Direction.RIGHT = Direction(3, +1,  0)
+Direction.NONE  = tuple()
+Direction.ALL   = (Direction.UP, Direction.LEFT, Direction.DOWN, Direction.RIGHT)
+
+#===============================================================================
+TRANS_MAP = str.maketrans("|F-7LJ.#", "│┌─┐└┘·█")
+TRACES = {
+    "|": (Direction.UP,   Direction.DOWN),
+    "-": (Direction.LEFT, Direction.RIGHT),
+    "F": (Direction.DOWN, Direction.RIGHT),
+    "7": (Direction.LEFT, Direction.DOWN),
+    "L": (Direction.UP,   Direction.RIGHT),
+    "J": (Direction.UP,   Direction.LEFT),
+}
+TRACE_LOOKUP = {tuple(Direction.get(i) in v for i in range(4)):k for k,v in TRACES.items()}
+TRACE_TIMES = {".": 0, "#": 0, "|": 2, "-": 3, "F": 5, "7": 7, "L": 11, "J": 13}
+NEIGHBORS = TRACES | { "." : Direction.ALL, "#": Direction.NONE }
+
+#===============================================================================
+class Node:
+    def __init__(self, grid:Grid, y:int, x:int, c:str):
+        self.grid = grid
+        self.x = x
+        self.y = y
+        self.c = c
+        self.n: list[Optional[Node]] = [None] * 4
+        self.h = 0
+        self.island = 0
+
+    def update_neighbors(self):
+        neighbors = NEIGHBORS[self.c]
+        for i in Direction.ALL:
+            if i in neighbors:
+                self.n[i] = self.grid.get_neighbor(self, i)
+            else:
+                self.n[i] = None
+
+    def update(self, c: str):
+        self.c = c
+        self.update_neighbors()
+
+    def time(self) -> int:
+        x = self.x - 2
+        y = self.y - 1
+        base_print = TRACE_TIMES[self.c]
+        pos_factor = 1 + y + (x * 1000)
+        return base_print * pos_factor
+
+    def resolve(self) -> Optional[str]:
+        connectable = tuple(self in (neighbor and neighbor.n or False) for neighbor in self.n)
+        resolved = TRACE_LOOKUP.get(connectable)
+        if not resolved:
+            restricted_connectables = tuple(
+                    self in neighbor.n and neighbor.c != '.' for neighbor in self.n)
+            resolved = TRACE_LOOKUP.get(restricted_connectables)
+        return resolved, connectable
+
+    def get_candidates(self) -> list[str]:
+        resolvable, connectable = self.resolve()
+        if resolvable:
+            return [resolvable]
+        count = sum(connectable)
+        if count <= 2:
+            return []
+        anchor = None
+        for i in range(4):
+            if connectable[i] and self.n[i].c != '.':
+                if anchor is not None:
+                    return []
+                anchor = i
+        permutations = []
+        if anchor is not None:
+            permutations = [
+                tuple(j in (i,anchor) for j in range(4))
+                for i in range(4) if connectable[i] and i != anchor
+            ]
+        elif count == 3:
+            permutations = [
+                tuple(i!=j and connectable[i] for i in range(4))
+                for j in range(4)
+            ]
+        else:
+            return list(TRACES)
+        candidates = [TRACE_LOOKUP[x] for x in permutations if x in TRACE_LOOKUP]
+        return candidates
+
+    def forms_loop(self) -> bool:
+        trace = TRACES[self.c]
+        goal = self.n[trace[0]]
+        current = self.n[trace[1]]
+        backtrack = trace[1].reverse()
+        while current.c in TRACES and current != goal:
+            trace = TRACES[current.c]
+            if backtrack not in trace:
+                return False
+            i = [x for x in trace if x != backtrack][0]
+            current = current.n[i]
+            backtrack = i.reverse()
+        return current == goal
+
+    def has_dead_neighbors(self) -> bool:
+        for node in self.n:
+            if node and node.c == '.' and len(node.get_candidates()) == 0:
+                return True
+        return False
+
+
+    def __lt__(self, other: object) -> bool:
+        try:
+            return (self.x, self.y) < (other.x, other.y)
+        except:
+            return False
+
+    def __repr__(self) -> str:
+        return self.c
+
+    def __str__(self) -> str:
+        return f"({self.x},{self.y},{self.c})" if self.c != '.' else f"({self.x},{self.y})"
+
+#===============================================================================
+class Grid(list[list[Node]]):
+
+    def __init__(self, grid:list[list[str]]):
+        self.grid = grid
+        self.h = len(grid) + 2
+        self.w = len(grid[0]) + 4
+
+        # Create a 2D list of Nodes with an outer border
+        super().__init__([[]])
+        for x in range(self.w):
+            self[-1].append(Node(self, 0, x, '#'))       # top border
+        for y in range(1, self.h - 1):
+            self.append([Node(self, y, 0, '#'),          # left border
+                         Node(self, y, 1, '#')])
+            for x in range(2, self.w - 2):
+                node = Node(self, y, x, grid[y-1][x-2])  # body
+                self[-1].append(node)
+            self[-1].extend([Node(self, y, self.w-2, '#'),   # right border
+                             Node(self, y, self.w-1, '#')])
+        self.append([])
+        for x in range(self.w):
+            self[-1].append(Node(self, self.h-1, x, '#'))     # bottom border
+        for line in self:
+            for node in line:
+                node.update_neighbors()
+
+    def __repr__(self) -> str:
+        grid = "\n".join("".join([repr(x) for x in line]) for line in self)
+        return grid.translate(TRANS_MAP)
+
+    def get_neighbor(self, node:Node, dir:Direction) -> Optional[None]:
+        x = node.x + dir.x
+        y = node.y + dir.y
+        if (y < 0) or (x < 0) or (y >= self.h) or (x >= self.w):
+            return None
+        return self[y][x]
+
+    def get_undecided(self, calculate_heuristic=False) -> list[Node]:
+        result = [node for line in self for node in line if node.c == '.']
+        if calculate_heuristic:
+            island = 0
+            pending = set(result)
+            while pending:
+                current = pending.pop()
+                group = [current]
+                def isolate_island(node, island):
+                    for neighbor in node.n:
+                        if neighbor in pending:
+                            pending.remove(neighbor)
+                            island.append(neighbor)
+                            isolate_island(neighbor, island)
+                isolate_island(current, group)
+                for node in group:
+                    node.h = len(group)
+                    node.island = island
+                island += 1
+        return result
+
+#===============================================================================
+def main():
+    global VERBOSITY_LEVEL
+    """Runs if script is being run as executable"""
+    arg_check(2)
+    content = read_lines(argv[1])
+    data = process_lines(content)
+    result = process_data(data)
+    print(result)
+
+#===============================================================================
+def process_lines(content):
+    """Resolve all nodes that can be determined by its neighbors alone"""
+    grid = Grid(content)
+    decided = set()
+    undecided = set(grid.get_undecided())
+    while undecided:
+        debug_print(grid, verbosity=4)
+        debug_print("Undecided:", [str(n) for n in sorted(undecided) if n.c == "."], verbosity=4)
+        pending = undecided - decided
+        decided = set()
+        undecided = set()
+        while pending:
+            node = pending.pop()
+            resolved, _ = node.resolve()
+            if resolved:
+                decided.add(node)
+                undecided.update([x for x in node.n if x and x.c == '.'])
+                node.update(resolved)
+        debug_print("Resolved:", [str(n) for n in sorted(decided)], verbosity=4)
+    return grid
+
+#===============================================================================
+def process_data(grid):
+    """Use DFS with backtracking to resolve the rest of the nodes"""
+    undecided = sorted(
+        grid.get_undecided(True),
+        key=lambda n: (n.h, n.island, len(n.get_candidates()), n.x+n.y)
+    )
+    def dfs(depth):
+        node = undecided[depth]
+        candidates = node.get_candidates()
+        backtracking = bool(candidates)
+        while candidates:
+            candidate = candidates.pop(0)
+            node.update(candidate)
+            if node.has_dead_neighbors():
+                continue
+            debug_print(grid, node.h, verbosity=2)
+            debug_print(str(node), "Alternatives:", candidates, "Depth:", depth, verbosity=3)
+            if node.forms_loop():
+                debug_print("[!] Loop detected", verbosity=3)
+                if depth+1 == len(undecided):
+                    return True
+            elif depth+1 < len(undecided) and dfs(depth+1):
+                return True
+            debug_print("[!] Backtracking", str(node), verbosity=3)
+        if backtracking:
+            node.update('.')
+        return False
+    if undecided:
+        if not dfs(0):
+            raise RuntimeError("Circuit is undecidable!")
+    debug_print(grid, verbosity=1)
+    # Solved, calculate and return print time
+    times = [[grid[y][x].time() for x in range(2,grid.w-2)] for y in range(1,grid.h-1)]
+    return sum([x for line in times for x in line])
+
+#===============================================================================
+if __name__ == "__main__":
+    main()
+

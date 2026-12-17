@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""Advent of Code Solution"""
+
+from helper import *
+
+#===============================================================================
+def main():
+    """Runs if script is being run as executable"""
+    arg_check()
+    content = read_lines(argv[1])
+    data = process_lines(content)
+    result = process_data(data)
+    print(result)
+
+#===============================================================================
+def process_lines(content):
+    """Parse lines into useable data"""
+    seed, start, length = [line.split(": ",1)[1] for line in content]
+    start = int(start) - 1
+    length = int(length)
+    return (seed, start, length)
+
+#===============================================================================
+def process_data(data):
+    """Process data as needed"""
+    seed, start, length = data
+    required = start + length
+    i = 0
+    source = seed
+    while len(source) < required:
+        source += source[i:i+i+1][::-1]
+        i += 1
+    if len(source) < 100:
+        print(source)
+    return source[start:start+length]
+
+#===============================================================================
+if __name__ == "__main__":
+    main()

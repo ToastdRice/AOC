@@ -7,6 +7,13 @@ from pathlib import Path
 #===============================================================================
 def arg_check(argc=2):
     """Checks for valid number of args"""
+    global VERBOSITY_LEVEL
+    if len(argv) == argc + 1:
+        try:
+            VERBOSITY_LEVEL = int(argv[-1])
+            argv.pop()
+        except:
+            pass
     if len(argv) != argc:
         print("Invalid # of arguments")
         exit(1)
@@ -48,7 +55,8 @@ def read_sections(filename):
         else:
             content.append(section)
             section = []
-    content.append(section)
+    if section:
+        content.append(section)
     return content
 
 #===============================================================================
@@ -58,6 +66,12 @@ def read_arg(i=1):
 #===============================================================================
 def read_args(i=1):
     return argv[i:]
+
+#===============================================================================
+VERBOSITY_LEVEL = 0
+def debug_print(*args, verbosity=1, **kwargs):
+    if verbosity <= VERBOSITY_LEVEL:
+        print(*args, **kwargs)
 
 #===============================================================================
 def plot(
