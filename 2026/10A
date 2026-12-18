@@ -2,6 +2,72 @@
 """Advent of Code Solution"""
 
 from helper import *
+from typing import NamedTuple
+from collections import deque
+from math import prod
+
+class Point(NamedTuple):
+    x: int
+    y: int
+    def __repr__(self) -> str:
+        return f"({self.x},{self.y})"
+
+class Node:
+    def __init__(self, x:int, y:int, path:bool):
+        self.loc = Point(x,y)
+        self.is_path = path
+        self.adj: list[Node] = []
+        self.prev: Optional[Node] = None # Path taken by robot
+
+    def __repr__(self) -> str:
+        return repr(self.loc)
+
+class Grid(list[list[Node]]):
+    def __init__(self, section):
+        super().__init__()
+        self.h = len(section)
+        self.w = len(section[0])
+        self.robots: set[Point] = set()
+        self.shelters: set[Point] = set()
+        # Populate nodes
+        for y in range(self.h):
+            self.append([])
+            for x in range(self.w):
+                self[-1].append(Node(x,y,(section[y][x] != '#')))
+                if section[y][x] == '@':
+                    self.robots.add(Point(x,y))
+                elif section[y][x] == 'S':
+                    self.shelters.add(Point(x,y))
+        # Connect paths
+        for y in range(self.h):
+            for x in range(self.w):
+                node = self[y][x]
+                for neighbor in self.neighbors(x,y):
+                    if neighbor.is_path:
+                        node.adj.append(neighbor)
+
+    def __repr__(self) -> str:
+        lines = []
+        for y in range(self.h):
+            line = ["#" if not self[y][x].is_path else (
+                    '@' if (x,y) in self.robots   else (
+                    'S' if (x,y) in self.shelters else '.'
+            )) for x in range(self.w)]
+            lines.append("".join(line))
+        return "\n".join(lines)
+
+    def neighbors(self, x:int, y:int) -> list[Node]:
+        out: list[Node] = []
+        if y > 0:
+            out.append(self[y-1][x])
+        if x > 0:
+            out.append(self[y][x-1])
+        if y < self.h-1:
+            out.append(self[y+1][x])
+        if x < self.w-1:
+            out.append(self[y][x+1])
+        return out
+            
 
 #===============================================================================
 def main():
@@ -15,12 +81,40 @@ def main():
 #===============================================================================
 def process_lines(content):
     """Parse lines into useable data"""
-    return content
+    data: list[Grid] = [Grid(section) for section in content]
+    return data
 
 #===============================================================================
 def process_data(data):
     """Process data as needed"""
-    return data
+    sums: list[int] = []
+    for grid in data:
+        inst_count = 0
+        for robot in grid.robots:
+            shelter_reached = None
+            open_set = deque([grid[robot.y][robot.x]])
+            closed_set = set(open_set)
+            while open_set and not shelter_reached:
+                node = open_set.popleft()
+                for n in node.adj:
+                    if n in closed_set:
+                        continue
+                    n.prev = node
+                    if n.loc in grid.shelters:
+                        shelter_reached = n
+                        break
+                    open_set.append(n)
+                    closed_set.add(n)
+            path_len = 0
+            node = shelter_reached
+            while node.prev is not None:
+                node = node.prev
+                path_len += 1
+            debug_print("It took",path_len,"instructions to get from",robot,"to",shelter_reached)
+            inst_count += path_len
+        debug_print(f"{grid}\nThis grid requires {inst_count} instructions\n")
+        sums.append(inst_count)
+    return prod(sums)
 
 #===============================================================================
 if __name__ == "__main__":

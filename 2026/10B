@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""Advent of Code Solution"""
+
+from helper import *
+from typing import NamedTuple
+from heapq import heapify, heappush, heappop
+from math import prod
+
+#===============================================================================
+class Point(NamedTuple):
+    x: int
+    y: int
+    def __repr__(self) -> str:
+        return f"({self.x},{self.y})"
+
+#===============================================================================
+class Direction(NamedTuple):
+    index: int
+    x: int
+    y: int
+    def __index__(self) -> int:
+        return self[0]
+    def reverse(self) -> Direction:
+        return Direction.ALL[self.index - 2]
+    @classmethod
+    def get(cls, i):
+        return cls.ALL[i]
+    def __repr__(self) -> str:
+        return ("UP","LEFT","DOWN","RIGHT")[self.index]
+Direction.UP    = Direction(0,  0, -1)
+Direction.LEFT  = Direction(1, -1,  0)
+Direction.DOWN  = Direction(2,  0, +1)
+Direction.RIGHT = Direction(3, +1,  0)
+Direction.NONE  = tuple()
+Direction.ALL   = (Direction.UP, Direction.LEFT, Direction.DOWN, Direction.RIGHT)
+
+#===============================================================================
+class Node:
+    def __init__(self, x:int, y:int, path:bool):
+        self.loc = Point(x,y)
+        self.is_path = path
+        self.path: list[Node] = [None] * 4
+        self.h = 1 << 31
+        self.shelter: Optional[Point] = None
+
+    def __repr__(self) -> str:
+        return repr(self.loc)
+
+#===============================================================================
+class Grid(list[list[Node]]):
+    def __init__(self, section):
+        super().__init__()
+        self.h = len(section)
+        self.w = len(section[0])
+        self.robots:   list[Point] = []
+        self.shelters: list[Point] = []
+        # Populate nodes
+        for y in range(self.h):
+            self.append([])
+            for x in range(self.w):
+                self[-1].append(Node(x,y,(section[y][x] != '#')))
+                if section[y][x] == '@':
+                    self.robots.append(Point(x,y))
+                elif section[y][x] == 'S':
+                    p = Point(x,y)
+                    self.shelters.append(p)
+                    self[-1][-1].shelter = p
+        # Connect paths
+        for y in range(self.h):
+            for x in range(self.w):
+                node = self[y][x]
+                neighbors = self.get_neighbors(x,y)
+                for i in Direction.ALL:
+                    if neighbors[i] is None:
+                        continue
+                    if neighbors[i].is_path:
+                        node.path[i] = neighbors[i]
+
+    def __repr__(self) -> str:
+        lines = []
+        for y in range(self.h):
+            line = ["█" if not self[y][x].is_path else (
+                    '@' if (x,y) in self.robots   else (
+                    'S' if (x,y) in self.shelters else ' '
+            )) for x in range(self.w)]
+            lines.append("".join(line))
+        return "\n".join(lines)
+
+    def get_node(self, p:Point):
+        return self[p.y][p.x]
+
+    def display_weights(self) -> str:
+        lines = []
+        def letter(x:int) -> str:
+            if x < 10:        return str(x)
+            if 10 <= x < 36:  return chr(ord('a') + x - 10)
+            if 36 <= x < 296: return chr(ord('A') + (x - 36)//10)
+            return ' '
+        for y in range(self.h):
+            line = ["█" if not self[y][x].is_path else (
+                    '·' if (x,y) in self.robots   else (
+                    letter(self[y][x].h)
+            )) for x in range(self.w)]
+            lines.append("".join(line))
+        return "\n".join(lines)
+
+    def get_neighbors(self, x:int, y:int) -> list[Node]:
+        out: list[Node] = [None] * 4
+        if y > 0:
+            out[Direction.UP]    = self[y-1][x]
+        if x > 0:
+            out[Direction.LEFT]  = self[y][x-1]
+        if y < self.h-1:
+            out[Direction.DOWN]  = self[y+1][x]
+        if x < self.w-1:
+            out[Direction.RIGHT] = self[y][x+1]
+        return out
+            
+    def setup_heuristic(self):
+        heuristic  = 0
+        pending    = [self.get_node(shelter) for shelter in self.shelters]
+        closed_set = set(pending)
+        while pending:
+            open_set = pending
+            pending  = []
+            while open_set:
+                node = open_set.pop()
+                node.h = heuristic
+                for p in node.path:
+                    if p is None or p in closed_set:
+                        continue
+                    p.shelter = node.shelter
+                    pending.append(p)
+                    closed_set.add(p)
+            heuristic += 1
+
+#===============================================================================
+class State:
+    def __init__(self, grid:Grid, robots:Iterable[Point], gcost:int, prev:Optional[State]=None):
+        self.state = tuple(robots)
+        self.nodes = [grid.get_node(robot) for robot in robots]
+        self.prev  = prev
+        self.gcost = prev.gcost + gcost if prev else gcost
+        self.hcost = sum([node.h for node in self.nodes])
+        self.fcost = self.gcost + self.hcost
+        self.adj: Optional[list[State]] = None
+
+    def adjacent_states(self, grid:Grid) -> list[State]:
+        output = [None] * 4
+        for i in Direction.ALL:
+            if all(node.path[i] is None for node in self.nodes):
+                continue
+            robots = tuple(
+                node.path[i].loc if node.path[i] else node.loc for node in self.nodes
+            )
+            gcost = len(robots)
+            #gcost = sum(
+            #    robots[j] != self.nodes[j].loc for j in range(len(self.nodes))
+            #)
+            output[i] = State(grid, robots, gcost, self)
+        self.adj = output
+        return output
+
+    def __eq__(self, other) -> bool:
+        return isinstance(other, State) and self.state == other.state 
+
+    def __lt__(self, other) -> bool:
+        return self.fcost < other.fcost
+
+    def __hash__(self) -> int:
+        return hash(self.state)
+
+    def __repr__(self) -> str:
+        return repr(self.state)
+
+#===============================================================================
+def main():
+    """Runs if script is being run as executable"""
+    arg_check()
+    content = read_sections(argv[1])
+    data = process_lines(content)
+    result = process_data(data)
+    print(result)
+
+#===============================================================================
+def process_lines(content):
+    """Parse lines into useable data"""
+    data: list[Grid] = [Grid(section) for section in content]
+    return data
+
+#===============================================================================
+def process_data(data):
+    """Process data as needed"""
+    inst_counts = []
+    for grid in data:
+        grid.setup_heuristic()
+        count = 0
+        goal = tuple(grid.get_node(robot).shelter for robot in grid.robots)
+        open_set = [State(grid, grid.robots, 0)]
+        closed_set = set(open_set)
+        closed_set.add(State(grid, grid.robots, 0))
+        heapify(open_set)
+        while open_set:
+            state = heappop(open_set)
+            if state.state == goal:
+                break
+            for adj in state.adjacent_states(grid):
+                if adj is None or adj in closed_set:
+                    continue
+                closed_set.add(adj)
+                heappush(open_set, adj)
+            count += 1
+            debug_print("Evaluated",count,"states.",end="\r", verbosity=2)
+        inst_counts.append(0)
+        sequence = []
+        while state.prev is not None:
+            direction = Direction.get(state.prev.adj.index(state))
+            sequence.append((state.state, repr(direction)))
+            state = state.prev
+            inst_counts[-1] += 1
+        sequence.reverse()
+        debug_print(verbosity=2)
+        debug_print("Minimum instruction count:", inst_counts[-1], verbosity=1)
+        debug_print("".join(x[1][0] for x in sequence), verbosity=2)
+        debug_print(grid)
+        for i, x in enumerate(sequence):
+            state, direction = x
+            grid.robots = state
+            debug_print(f"Instruction {i+1}: ({direction})", verbosity=3)
+            debug_print(grid, verbosity=3)
+        debug_print(verbosity=2)
+    return prod(inst_counts)
+
+#===============================================================================
+if __name__ == "__main__":
+    main()
+
+# Wrong answers
+# 688100400 (Too high) MOVEMENT_COST = 3
+# 640645200 (Too high) MOVEMENT_COST = 6
