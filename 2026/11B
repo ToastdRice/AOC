@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""Advent of Code Solution"""
+
+from helper import *
+from typing import NamedTuple
+from sortedcontainers import SortedList
+
+
+class Range(NamedTuple):
+    start: int
+    stop:  int
+    class Boundary(NamedTuple):
+        start: int
+        stop:  int
+        def __repr__(self) -> str:
+            return f"[{self.start},{self.stop})"
+    def __repr__(self) -> str:
+        return f"[{self.start},{self.stop})"
+    def __lt__(self, other: Range|Boundary):
+        return (
+            isinstance(other, Range) and 
+            self.start < other.start
+        )or self.stop  < other.start
+    def boundary(self) -> Range.Boundary:
+        return Range.Boundary(*self)
+    def combine(self, other:Range) -> Range:
+        start = min(self.start, other.start)
+        stop  = max(self.stop,  other.stop)
+        return Range(start, stop)
+
+# self:  2026 2027
+# other: 2020 2030
+
+#===============================================================================
+class RangeList(SortedList[Range]):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+    def add(self, new_range: Range):
+        i = self.bisect_left(new_range.boundary())
+        print(f"({i})", new_range, self)
+        while i < len(self):
+            if self[i].start > new_range.stop:
+                break
+            print("    MERGE",new_range,self[i])
+            new_range = new_range.combine(self[i])
+            del self[i]
+        super().add(new_range)
+
+#===============================================================================
+#class Instruction:
+#    def __init__(self, line: str):
+#        self.text = line
+#        instruction = line.split(" = ")[1].split(" if ") + [""]
+#        operation = instruction[0].split()
+#        condition = instruction[1].split()
+#        compare = int(condition[2]) if len(condition) > 2 else 0
+#        self.cond    = lambda x: True
+#        self.unique  = lambda x: True
+#        self.invalid = lambda x: False
+#        if operation[1] == "+":
+#            operand = int(operation[2])
+#            self.op = lambda x, a=operand: x - a
+#            if compare:
+#                if condition[1] == ">":
+#                    self.cond    = lambda x, a=operand, b=compare: x > a + b
+#                    self.unique  = lambda x, a=operand, b=compare: x > b or x <= a + b
+#                    self.invalid = lambda x, a=operand, b=compare: a > 0 and b < x <= a + b
+#                elif condition[1] == "<":
+#                    self.cond   = lambda x, a=operand, b=compare: x < a + b
+#                    self.unique = lambda x, a=operand, b=compare: x < b or x >= a + b
+#                    self.invalid = lambda x, a=operand, b=compare: a < 0 and b > x >= a + b
+#        elif operation[1] == "-":
+#            operand = int(operation[0])
+#            self.op = lambda x, a=operand: a - x
+#            if compare:
+#                if condition[1] == "<":
+#                    if compare < (operand + 1) // 2:
+#                        self.unique  = lambda x, a=operand, b=compare: x <= a - b
+#                        self.invalid = lambda x, b=compare: x < b
+#                    else:
+#                        self.unique  = lambda x, b=compare: x < b
+#                        self.invalid = lambda x, a=operand, b=compare: x <= a - b
+#                    self.cond = lambda x, a=operand, b=compare: x > a - b
+#                elif condition[1] == ">":
+#                    if compare > (operand + 1) // 2:
+#                        self.unique  = lambda x, a=operand, b=compare: x >= a - b
+#                        self.invalid = lambda x, b=compare: x > b
+#                    else:
+#                        self.unique  = lambda x, b=compare: x > b
+#                        self.invalid = lambda x, a=operand, b=compare: x >= a - b
+#                    self.cond = lambda x, a=operand, b=compare: x < a - b
+#
+#    def __repr__(self) -> str:
+#        return self.text
+
+#===============================================================================
+def main():
+    """Runs if script is being run as executable"""
+    arg_check()
+    content = read_lines(argv[1])
+    data = process_lines(content)
+    result = process_data(data)
+    print(result)
+
+#===============================================================================
+def process_lines(content):
+    """Parse lines into useable data"""
+    data = [Instruction(x) for x in content]
+    debug_print("Input:\n","\n".join(map(str,data)), sep='', verbosity=3)
+    return data
+
+#===============================================================================
+def process_data(data):
+    """Process data as needed"""
+    rangelist = RangeList()
+    rangelist.add(Range(2026,2027))
+    rangelist.add(Range(2020,3000))
+    rangelist.add(Range(1020,2000))
+    rangelist.add(Range(1520,2500))
+    print(rangelist)
+    acc = 2026
+    ids = set()
+    visited = set()
+    def dfs(i,acc,depth=0):
+        key = (i,acc)
+        if key in visited:
+            return
+        visited.add(key)
+        if not i:
+            debug_print(f"{depth*'|   '} └──> {acc}", verbosity=2)
+            ids.add(acc)
+            return
+        i -= 1
+        inst = data[i]
+        debug_print(f"{depth*'|   '}({i}) [{acc}] {inst}", end=" ", verbosity=2)
+        if inst.invalid(acc):
+            debug_print(f"\n{depth*'|   '} └──╳ pruned", verbosity=2)
+            return
+        if inst.cond(acc):
+            debug_print("(True)", verbosity=2)
+            if not inst.unique(acc):
+                dfs(i,acc,depth+1)
+            acc = inst.op(acc)
+        else:
+            debug_print("(False)", verbosity=2)
+        dfs(i,acc,depth)
+    debug_print("\nDepth First Search:", verbosity=2)
+    dfs(len(data), 2026)
+    debug_print("\nLocation IDs: ", end="")
+    debug_print(", ".join(map(str,sorted(ids))))
+    debug_print("\nTotal collisions: ", end='')
+    return len(ids)
+
+#===============================================================================
+if __name__ == "__main__":
+    main()
+

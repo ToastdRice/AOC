@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Advent of Code Solution"""
+
+from helper import *
+
+class Instruction:
+    def __init__(self, line: str):
+        self.text = line
+        instruction = line.split(" = ")[1].split(" if ") + [""]
+        operation = instruction[0].split()
+        condition = instruction[1].split()
+        compare = int(condition[2]) if len(condition) > 2 else 0
+        if operation[1] == "+":
+            operand = int(operation[2])
+            self.op = lambda x, y=operand: y + x
+        elif operation[1] == "-":
+            operand = int(operation[0])
+            self.op = lambda x, y=operand: y - x
+        if not compare:
+            self.cond = lambda x: True
+        elif condition[1] == ">":
+            self.cond = lambda x, y=compare: x > y
+        elif condition[1] == "<":
+            self.cond = lambda x, y=compare: x < y
+
+    def __repr__(self) -> str:
+        return self.text
+
+#===============================================================================
+def main():
+    """Runs if script is being run as executable"""
+    arg_check(3)
+    goal = int(read_arg(2))
+    content = read_lines(argv[1])
+    data = process_lines(content)
+    result = process_data(data, goal)
+    print(result)
+
+#===============================================================================
+def process_lines(content):
+    """Parse lines into useable data"""
+    return [Instruction(x) for x in content]
+
+#===============================================================================
+def process_data(data, acc):
+    """Process data as needed"""
+    for i in range(len(data)):
+        inst = data[i]
+        if inst.cond(acc):
+            acc = inst.op(acc)
+        debug_print(f"({i}) [{acc}] {inst}")
+    return acc
+
+#===============================================================================
+if __name__ == "__main__":
+    main()
+

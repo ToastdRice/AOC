@@ -6,6 +6,9 @@ from typing import NamedTuple
 from heapq import heapify, heappush, heappop
 from math import prod
 
+HEURISTIC_INTERVAL = 100
+MOVEMENT_COST = 101
+
 #===============================================================================
 class Point(NamedTuple):
     x: int
@@ -92,6 +95,7 @@ class Grid(list[list[Node]]):
     def display_weights(self) -> str:
         lines = []
         def letter(x:int) -> str:
+            x //= HEURISTIC_INTERVAL
             if x < 10:        return str(x)
             if 10 <= x < 36:  return chr(ord('a') + x - 10)
             if 36 <= x < 296: return chr(ord('A') + (x - 36)//10)
@@ -132,7 +136,7 @@ class Grid(list[list[Node]]):
                     p.shelter = node.shelter
                     pending.append(p)
                     closed_set.add(p)
-            heuristic += 1
+            heuristic += HEURISTIC_INTERVAL
 
 #===============================================================================
 class State:
@@ -141,7 +145,8 @@ class State:
         self.nodes = [grid.get_node(robot) for robot in robots]
         self.prev  = prev
         self.gcost = prev.gcost + gcost if prev else gcost
-        self.hcost = sum([node.h for node in self.nodes])
+        #self.hcost = sum([node.h for node in self.nodes])
+        self.hcost = max([node.h for node in self.nodes])
         self.fcost = self.gcost + self.hcost
         self.adj: Optional[list[State]] = None
 
@@ -153,11 +158,7 @@ class State:
             robots = tuple(
                 node.path[i].loc if node.path[i] else node.loc for node in self.nodes
             )
-            gcost = len(robots)
-            #gcost = sum(
-            #    robots[j] != self.nodes[j].loc for j in range(len(self.nodes))
-            #)
-            output[i] = State(grid, robots, gcost, self)
+            output[i] = State(grid, robots, MOVEMENT_COST, self)
         self.adj = output
         return output
 
@@ -165,7 +166,7 @@ class State:
         return isinstance(other, State) and self.state == other.state 
 
     def __lt__(self, other) -> bool:
-        return self.fcost < other.fcost
+        return (self.fcost, self.hcost) < (other.fcost, other.hcost)
 
     def __hash__(self) -> int:
         return hash(self.state)
@@ -194,6 +195,7 @@ def process_data(data):
     inst_counts = []
     for grid in data:
         grid.setup_heuristic()
+        debug_print(grid.display_weights(), verbosity=2)
         count = 0
         goal = tuple(grid.get_node(robot).shelter for robot in grid.robots)
         open_set = [State(grid, grid.robots, 0)]
